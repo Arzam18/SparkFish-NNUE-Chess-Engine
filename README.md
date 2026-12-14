@@ -43,13 +43,9 @@ It also offers 3 playing styles (`Aggressive`, `Normal`, `Solid`) via UCI `Style
 
 
 
-Time control:[Lichess Blitz/rapid/bullet](https://lichess.org/@/SparkchessEngine)
+### Current Ratings:4.0    Tested by CCI
 
-CCRL [blitz benchmark](https://www.computerchess.org/).
-
-Current Ratings:4.0    Tested by CCI
-
-STC:2904  LTC:3243 VLTC:3316
+### STC:2904  LTC:3243 VLTC:3316
 </div>
 </div>
 
@@ -118,7 +114,7 @@ quit                      # Terminate the engine
 
 ---
 
-## 3. New Features (4.1-dev)
+## 3. Other features
 
 ### 3.1 Syzygy Endgame Tablebases
 SparkFish integrates Fathom (`src/syzygy/`) for lock-free **Syzygy WDL + DTZ** endgame tablebase probing (up to 7-man) both at the root and inside search:
@@ -179,10 +175,13 @@ cutechess-cli \
 ---
 
 ### 5. The Core of the Engine
-SparkFish 4.1-dev (`SparkFish-261214L5`) is powered by a **Bullet 1.0** NNUE architecture (`LiteFishnet-121426.bin`), featuring a **`(768 × 16 horizontally mirrored king buckets) -> 1024 (SCReLU) × 2 -> 1 × 8`** topology (`25,200,656` / `25,200,704` bytes) with AVX2 vectorized inference and `[2][2][16]` FinnyTable incremental king-bucket caching.
+SparkFish 4.1-dev (`SparkFish-261214L5`) is powered by a **Bullet 1.0** NNUE architecture (`called LiteFishnet-121426.bin`), featuring a **`(768 × 16 horizontally mirrored king buckets) -> 1024 (SCReLU) × 2 -> 1 × 8`** topology (`25,200,656` / `25,200,704` bytes) with AVX2 vectorized inference and `[2][2][16]` FinnyTable incremental king-bucket caching.
 > **Note:** NNUE weights in this repository only work with the corresponding engine versions listed in the release notes; do not mix weights across incompatible architectures (e.g., 4.0 `K32H3` vs 4.1-dev Bullet 1.0).
 
-### 6. License
+### 6.AI usage
+AI helped me a lot in coding the current version.My job is to run full test,and put my idea into the engine.
+
+### 7. License
 SparkFish is free, open-source software:
 - **Versions 1.0 – 4.0:** Distributed under the **GNU GPLv3** (`GPL-3.0`).
 - **Version 4.1-dev and later:** Distributed under the **GNU AGPLv3** (`AGPL-3.0`).
