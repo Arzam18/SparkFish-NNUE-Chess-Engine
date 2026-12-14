@@ -21,4 +21,7 @@ Thank you to all 28 contributors of [`official-stockfish/nnue-pytorch`](https://
 
 - **Charles Everett** — Sole author and developer of SparkFish.
 
+## AI usage
+- 80% of the source code in current version is written in assist of AI,Gemini 4 carbon/neon.
+
 All engine source code is written independently by the author without referencing or copying code from any other chess engine.
