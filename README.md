@@ -1,6 +1,6 @@
 
 <div align="center">
-  <img src="./assets/Logo.png" alt="SparkChess Logo" width="160" style="border-radius: 20%;">
+  <img src="./assets/Logo.png" alt="SparkFish Logo" width="160" style="border-radius: 20%;">
   <h1>SparkFish </h1>
   <p>A strong C++20 UCI chess engine</p>
   <p>Supported:Android/Windows/MacOS/Linux</p>
@@ -32,7 +32,7 @@ It also offers 3 playing styles (`Aggressive`, `Normal`, `Solid`) via UCI `Style
   
   <p>
 
-<!-- AVX2 指令集加速 -->
+
 <img src="https://img.shields.io/badge/SIMD-AVX2-5c2d91?style=flat-square" alt="SIMD AVX2">
 <a href="https://github.com/Lester-chess/SparkFish-NNUE-Chess-Engine/releases"><img src="https://img.shields.io/github/downloads/Lester-chess/SparkFish-NNUE-Chess-Engine/total?style=flat-square&color=success&label=DOWNLOADS" alt="Downloads"></a>
 </p>
@@ -43,9 +43,8 @@ It also offers 3 playing styles (`Aggressive`, `Normal`, `Solid`) via UCI `Style
 
 
 
-### Current Ratings:4.0    Tested by CCI
-
-### STC:2904  LTC:3243 VLTC:3316
+### Current Ratings (4.0 — Tested by CCI)
+**STC:** 2904 · **LTC:** 3243 · **VLTC:** 3316
 </div>
 </div>
 
@@ -178,8 +177,8 @@ cutechess-cli \
 SparkFish 4.1-dev (`SparkFish-261214L5`) is powered by a **Bullet 1.0** NNUE architecture (`called LiteFishnet-121426.bin`), featuring a **`(768 × 16 horizontally mirrored king buckets) -> 1024 (SCReLU) × 2 -> 1 × 8`** topology (`25,200,656` / `25,200,704` bytes) with AVX2 vectorized inference and `[2][2][16]` FinnyTable incremental king-bucket caching.
 > **Note:** NNUE weights in this repository only work with the corresponding engine versions listed in the release notes; do not mix weights across incompatible architectures (e.g., 4.0 `K32H3` vs 4.1-dev Bullet 1.0).
 
-### 6.AI usage
-AI helped me a lot in coding the current version.My job is to run full test,and put my idea into the engine.
+## 6. AI Usage
+Approximately 70% of the current version source code was written with AI assistance (Gemini 4 carbon/neon), while engine design, algorithmic ideas, code review, and full-scale testing are led by the author.
 
 ### 7. License
 SparkFish is free, open-source software:
