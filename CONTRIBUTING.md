@@ -7,12 +7,13 @@ Thank you to the maintainers and uploaders of the Stockfish binpack datasets on 
 - **official-stockfish** (`official-stockfish/master-binpacks`, `official-stockfish/master-smallnet-binpacks`): `Disservin`, `vondele` (and `robertnurnberg` on the `official-stockfish` Hugging Face team)
 - Related Stockfish binpack contributors on Hugging Face: `xushawn`, `adamtwiss`, `jshriver`, `zhoudoe23`
 
-### nnue-pytorch Contributors
-Thank you to all 28 contributors of [`official-stockfish/nnue-pytorch`](https://github.com/official-stockfish/nnue-pytorch) for building and maintaining the NNUE training toolchain:
-`Sopel97`, `vondele`, `Disservin`, `glinscott`, `xu-shawn`, `TonyCongqianWang`, `linrock`, `ddobbelaere`, `TomAlard`, `sscg13`, `FauziAkram`, `UniQP`, `sergiovieri`, `dotb1ue`, `CGLemon`, `cakiki`, `daniel-monroe`, `dav1312`, `jszczerbinsky`, `Naphthalin`, `niklasf`, `Nomoras`, `MinetaS`, `anematode`, `buddit1`, `cj5716`, `kennyfrc`, `nodchip`
+### Bullet Contributors
+Thank you to all 18 contributors of [`jw1912/bullet`](https://github.com/jw1912/bullet) for building and maintaining the NNUE training toolchain:
+`jw1912`, `cosmobobak`, `JonathanHallstrom`, `Disservin`, `Ciekce`, `jgilchrist`, `liamt19`, `linrock`, `Ravenslofty`, `TheBlackPlague`, `jeff-pow`, `xu-shawn`, `87flowers`, `aronpetko`, `codedeliveryservice`, `ExxDreamerCode`, `gahtan-syarif`, `Viren6`
 
 ### DataGen-contributors:
--**Charles Everett**,-**Harrys**
+- **Charles Everett**
+- **Harrys**
 
 ### Community Feedback
 - **SilvianR (sylwy)** — Thank you for the helpful feedback and suggestions on TalkChess.
@@ -21,7 +22,6 @@ Thank you to all 28 contributors of [`official-stockfish/nnue-pytorch`](https://
 
 - **Charles Everett** — Sole author and developer of SparkFish.
 
-## AI usage
-- 80% of the source code in current version is written in assist of AI,Gemini 4 carbon/neon.
-
-All engine source code is written independently by the author without referencing or copying code from any other chess engine.
+### Originality & AI Usage
+- SparkFish is an original engine developed from scratch rather than a derivative or fork of any existing chess engine.
+- Approximately 70% of the current codebase was written with AI assistance (Gemini 4 carbon/neon) under the author's ideas, review, and testing, without intentionally referencing or copying source code from other chess engines.
