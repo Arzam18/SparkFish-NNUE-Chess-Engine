@@ -48,6 +48,11 @@ It also offers 3 playing styles (`Aggressive`, `Normal`, `Solid`) via UCI `Style
 </div>
 </div>
 
+
+## The story of SparkFish:
+
+**This chess engine was originally conceived as a personal training tool, with a target ELO rating of around 1900. However, after delving into the latest developments and technical knowledge within the field of engine design, I decided to expand the project into a fully functional, competitive chess engine. Version 1.3 featured a reasonably accurate hand-crafted evaluation function, along with scaling updates for endgame positions. With the transition to version 1.4, I shifted my development methodology, incorporating SPRT (Sequential Probability Ratio Test) and SPSA (Simultaneous Perturbation Stochastic Approximation) to calibrate and test search parameters. I also leveraged AI as a powerful assistant to help with code generation and the practical implementation of new ideas. Today, SparkFish has fully transitioned to an NNUE (Efficiently Updatable Neural Network) architecture, serving as a robust, well-rounded engine for use on online platforms and in various competitive rankings.**
+
 ## 1. System Requirements & Installation
 
 ### 1.1 Requirements
