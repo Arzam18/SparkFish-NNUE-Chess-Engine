@@ -6,6 +6,8 @@
 Thank you to the maintainers and uploaders of the Stockfish binpack datasets on Hugging Face, as well as the Stockfish and Fishtest community members who generated the underlying training data:
 - **official-stockfish** (`official-stockfish/master-binpacks`, `official-stockfish/master-smallnet-binpacks`): `Disservin`, `vondele` (and `robertnurnberg` on the `official-stockfish` Hugging Face team)
 - Related Stockfish binpack contributors on Hugging Face: `xushawn`, `adamtwiss`, `jshriver`, `zhoudoe23`
+- **Database Attribution:** Contains information derived from Leela Chess Zero (Lc0) training data, made available under the [Open Database License (ODbL) v1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+* Any rights in individual contents of the database are licensed under the [Database Contents License (DbCL) v1.0](https://opendatacommons.org/licenses/dbcl/1-0/).
 
 ### Bullet Contributors
 Thank you to all 18 contributors of [`jw1912/bullet`](https://github.com/jw1912/bullet) for building and maintaining the NNUE training toolchain:
