@@ -198,7 +198,7 @@ SparkFish 4.1-dev (`SparkFish-261214L5`) is powered by a **Bullet 1.0** NNUE arc
 > **Note:** NNUE weights in this repository only work with the corresponding engine versions listed in the release notes; do not mix weights across incompatible architectures (e.g., 4.0 `K32H3` vs 4.1-dev Bullet 1.0).
 
 ## 6. AI Usage
-Approximately 70% of the current version source code was written with AI assistance (Gemini 4 carbon/neon), while engine design, algorithmic ideas, code review, and full-scale testing are led by the author.
+Most of the current version source code was written with AI assistance (Gemini 4 carbon/neon), while engine design, algorithmic ideas, code review, and full-scale testing are led by the author.
 
 ### 7. License
 SparkFish is free, open-source software:
