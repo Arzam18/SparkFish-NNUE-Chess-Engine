@@ -1,6 +1,7 @@
 <div align="center">
   <img src="./assets/Logo.jpg" alt="SparkFish Logo" width="160" style="border-radius: 20%;">
   <h1>SparkFish 4.1 Beta</h1>
+  <p><img src="./assets/china-flag.svg" alt="Made in China" width="42"></p>
   <p>A strong C++20 UCI chess engine</p>
   <p>Supported: Android / Windows / macOS / Linux</p>
   <div align="center">
@@ -34,30 +35,20 @@ It also offers 3 playing styles (`Aggressive`, `Normal`, `Solid`) via UCI `Style
   </p>
 </div>
 
-### Current Ratings (4.0 — Tested by CCI)
-**STC:** 2904 · **LTC:** 3243 · **VLTC:** 3316
 </div>
 </div>
 
-## Clarification
-
-🔖 **SparkFish is written from scratch.** None of the current releases are derived from Stockfish. An older prototype (`SparkChess 2.0 HCE`, based on modified Stockfish 11 source code) was permanently removed from the repository long ago.
-
-For anyone who wants to verify the current codebase objectively:
-
-1. **JPlag scan results:** All current SparkFish releases have been scanned against 50 official Stockfish source releases (from Stockfish's GitHub tags) using JPlag. The full results are available here:  
-   https://github.com/Charles017001/JPlag-repo-for-Originality-Check-Results  
-   If you question the methodology or think any result is inaccurate, please open an issue with concrete technical specifics or rerun JPlag independently against the release source archives.
-
-2. **Direct source audit:** Every release package includes a `src.zip` archive so anyone can inspect the code directly. The only external/standard components included are publicly available Zobrist hashing constants for the PolyGlot opening book format and the Syzygy tablebase probing code (Fathom). Earlier 3.x versions contained mistaken license/attribution comments (such as stray MIT notes); those were clerical errors, not evidence of copying Stockfish.
-
-Those genuinely looking for facts have both the full reports and the source archives here. I do not engage with bad-faith comments focused solely on the engine's name or on the long-removed 2.0 prototype.
-
-Regarding the repository's commit history: I chose to clear earlier commit records after repeated personal attacks unrelated to technical review. Full source code for every released version remains preserved and downloadable in the repository's release packages (`src.zip`).
+| Version | CCRL ELO | CCI ELO |
+| :--- | :---: | :---: |
+| SparkFish 4.0 | 3446 ± 43 | 3309 |
+| SparkFish 4.1 Alpha | - | - |
+| SparkFish 4.1 Beta | - | - |
 
 ## The Story of SparkFish
 
-**This chess engine was originally conceived as a personal training tool, with a target Elo rating of around 1900. However, after delving into the latest developments and technical knowledge within the field of engine design, I decided to expand the project into a fully functional, competitive chess engine. Version 1.3 featured a reasonably accurate hand-crafted evaluation function, along with scaling updates for endgame positions. With the transition to version 1.4, I shifted my development methodology, incorporating SPRT (Sequential Probability Ratio Test) and SPSA (Simultaneous Perturbation Stochastic Approximation) to calibrate and test search parameters. I also leveraged AI as a powerful assistant to help with code generation and the practical implementation of new ideas. Today, SparkFish has fully transitioned to an NNUE (Efficiently Updatable Neural Network) architecture, serving as a robust, well-rounded engine for use on online platforms and in various competitive rankings.**
+**This chess engine was originally developed as a personal training tool, with a target Elo rating of around 1900. However, after looking into the latest developments and technical knowledge within the field of engine design, I decided to expand the project into a fully functional, competitive chess engine. Version 1.3 featured a reasonably accurate hand-crafted evaluation function, along with scaling updates for endgame positions. With the transition to version 1.4, I shifted my development methodology, incorporating SPRT (Sequential Probability Ratio Test) and SPSA (Simultaneous Perturbation Stochastic Approximation) to calibrate and test search parameters. I also leveraged AI as a powerful assistant to help with code generation and the practical implementation of new ideas. SparkFish is the fruit of my passion for chess. We still believe it will be stronger, and we are going to make more custom designs in the engine.**
+
+**HAVE FUN PLAYING CHESS! THAT'S ALL.**
 
 ## 1. System Requirements & Installation
 
@@ -110,23 +101,34 @@ See [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml)
 
 SparkFish conforms to the standard UCI protocol. Launch the executable from a terminal or connect it to any chess GUI (Arena, Cute Chess, BanksiaGUI, Fritz, Chessis, DroidFish).
 
-### 2.1 Interactive Terminal Mode
-Start the engine directly:
-```bash
-./SparkFish
-```
+### 2.1 UCI Options
 
-Common UCI commands:
-```text
-uci                       # Initialize engine and print engine parameters
-isready                   # Check if engine is ready (replies 'readyok')
-setoption name Threads value 8
-setoption name Hash value 256
-position startpos moves e2e4 e7e5
-go depth 15               # Search to depth 15
-go wtime 300000 btime 300000 winc 2000 binc 2000  # Timed search
-quit                      # Terminate the engine
-```
+Start the engine directly from a terminal (`./SparkFish`) or configure the following UCI options in your GUI:
+
+| Option | Type | Default | Range / Values | Description |
+| :--- | :---: | :---: | :--- | :--- |
+| `Hash` | `spin` | `64` | `1` – `262144` | Transposition table size in MB. |
+| `Threads` | `spin` | `1` | `1` – `512` | Number of Lazy SMP search threads. |
+| `NumaPolicy` | `combo` | `System` | `None`, `System`, `BindNode`, `Interleave` | NUMA thread affinity and memory placement policy. |
+| `MultiPV` | `spin` | `1` | `1` – `16` | Number of principal variations to calculate and display. |
+| `Ponder` | `check` | `false` | `true` / `false` | Think in the background during the opponent's turn. |
+| `Move Overhead` | `spin` | `200` | `0` – `5000` | Safety buffer (ms) for GUI and network latency. |
+| `UCI_Chess960` | `check` | `false` | `true` / `false` | Enable Chess960 (FRC / DFRC) castling rules and notation. |
+| `UCI_ShowWDL` | `check` | `true` | `true` / `false` | Display Win/Draw/Loss probabilities (permille) alongside centipawn scores. |
+| `Style` | `combo` | `Normal` | `Normal`, `Aggressive`, `Solid` | Playing style preset (sets `Contempt` to `0`, `+35`, or `-25`). |
+| `Contempt` | `spin` | `0` | `-100` – `100` | Draw bias in centipawns (positive avoids draws, negative favors draws). |
+| `AntiTrade` | `spin` | `100` | `0` – `200` | Piece/queen anti-trade bias scale percentage (active when `Contempt != 0`). |
+| `UCI_LimitStrength` | `check` | `false` | `true` / `false` | Enable depth-limited strength scaling (activates after move 10). |
+| `UCI_Elo` | `spin` | `2721` | `1350` – `3200` | Target Elo controlling search depth and jitter when `UCI_LimitStrength` is enabled. |
+| `BlunderRate` | `spin` | `0` | `0` – `100` | Probability (%) of selecting a safe PV2 move after move 10 when `UCI_LimitStrength` is enabled. |
+| `OwnBook` | `check` | `false` | `true` / `false` | Enable built-in Polyglot (`.bin`) opening book probing. |
+| `BookBestMove` | `check` | `false` | `true` / `false` | Always play the highest-weight book move (`false` uses weighted random selection). |
+| `BookPath` | `string` | `<empty>` | File path | Path to a Polyglot `.bin` opening book file. |
+| `EvalFile` | `string` | `Fish_123026FTRP3.bin` | File path | Path to an external NNUE weight file (uses the embedded network by default). |
+| `SyzygyPath` | `string` | `<empty>` | Directory path(s) | Directory (or separator-delimited directories) containing Syzygy `.rtbw` / `.rtbz` files. |
+| `SyzygyProbeDepth` | `spin` | `1` | `1` – `100` | Minimum remaining search depth to probe Syzygy WDL tables. |
+| `Syzygy50MoveRule` | `check` | `true` | `true` / `false` | Respect the 50-move rule for cursed wins and blessed losses. |
+| `SyzygyProbeLimit` | `spin` | `7` | `0` – `7` | Maximum piece count on the board to probe Syzygy tablebases. |
 
 ---
 
@@ -173,38 +175,20 @@ go depth 16
 
 ---
 
-## 4. Validation & Elo Testing (SPRT)
-
-Validate that code or weight updates produce a measurable Elo increase using Sequential Probability Ratio Testing (SPRT):
-
-```bash
-cutechess-cli \
-  -engine name=SparkFish_New  cmd=./sparkfish-new \
-  -engine name=SparkFish_Base cmd=./sparkfish-base \
-  -each proto=uci tc=10+0.1 \
-  -rounds 2000 \
-  -repeat \
-  -openings file=openings.pgn format=pgn order=random \
-  -sprt elo0=0 elo1=5 alpha=0.05 beta=0.05 \
-  -concurrency 8
-```
-
----
-
-## 5. The Core of the Engine
+## 4. The Core of the Engine
 **SparkFish 4.1 Beta** is powered by a single-network **FullThreats + PP_3Wide + Input-PSQT + Pairwise** NNUE architecture (`Fish_123026FTRP3.bin`), featuring a **`(704 × 32 horizontally mirrored king buckets + 59,808 full threats + 4,560 piece-pair features = 86,896) -> 1024 (Pairwise CReLU -> 512) × 2 -> 32 (CReLU || SCReLU) -> 32 -> 1 × 8`** topology with **`86,896 × 8` input-level PSQT** (`113,773,344` B raw / `113,773,376` B 64B-padded), **AVX-512 / AVX2+BMI2 / AVX2 / SSE4.1 / ARM64 NEON** vectorized inference, NNZ-sparse L1 matmul, and FinnyTable incremental king-bucket caching.
 > **Note:** NNUE weights only work with the corresponding engine versions listed in the release notes; do not mix weights across incompatible architectures (e.g., 4.0 `K32H3` or 4.1 Alpha vs 4.1 Beta `FullThreats + PP_3Wide`).
 
-## 6. NNUE Training Data & Attribution
+## 5. NNUE Training Data & Attribution
 The NNUE weights for SparkFish 4.1 Beta are trained with [`jw1912/bullet`](https://github.com/jw1912/bullet) using publicly available binpack datasets alongside self-play data generated by SparkFish's built-in `--datagen` module:
 - **Public Datasets**: Stockfish Hugging Face binpack datasets (`official-stockfish/master-binpacks`, `official-stockfish/master-smallnet-binpacks`).
 - **Database Attribution**: Contains information derived from Leela Chess Zero (Lc0) training data, made available under the [Open Database License (ODbL) v1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 - Any rights in individual contents of the database are licensed under the [Database Contents License (DbCL) v1.0](https://opendatacommons.org/licenses/dbcl/1-0/).
 
-## 7. AI Usage
+## 6. AI Usage
 Most of the current version source code was written with AI assistance (Gemini 4 carbon/neon), while engine design, algorithmic ideas, code review, and full-scale testing are led by the author.
 
-## 8. License
+## 7. License
 SparkFish is free, open-source software:
 - **Versions 1.0 – 4.0:** Distributed under the **GNU GPLv3** (`GPL-3.0`).
 - **Version 4.1 Beta and later:** Distributed under the **GNU AGPLv3** (`AGPL-3.0`).
