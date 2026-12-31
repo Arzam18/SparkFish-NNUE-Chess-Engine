@@ -1,11 +1,11 @@
 <div align="center">
   <img src="./assets/Logo.jpg" alt="SparkFish Logo" width="160" style="border-radius: 20%;">
-  <h1>SparkFish 4.1 Alpha</h1>
+  <h1>SparkFish 4.1 Beta</h1>
   <p>A strong C++20 UCI chess engine</p>
   <p>Supported: Android / Windows / macOS / Linux</p>
   <div align="center">
 
-SparkFish is a C++20 chess engine built from scratch, using Alpha-Beta search and a Bullet 1.0 NNUE (`(768×16hm + 23,296 Threats) -> 1024 (SCReLU) × 2 -> 1 × 8`) for fast, accurate play across standard chess and Chess960.
+SparkFish is a C++20 chess engine built from scratch, using Alpha-Beta search and a single-network NNUE (`FullThreats + PP_3Wide + Input-PSQT + Pairwise`, `86,896 -> 1024 (Pairwise -> 512) × 2 -> 32 -> 32 -> 1 × 8`) for fast, accurate play across standard chess and Chess960.
 It also offers 3 playing styles (`Aggressive`, `Normal`, `Solid`) via UCI `Style` / `Contempt` options to challenge all kinds of opponents.
 
 <p align="center">
@@ -70,38 +70,40 @@ Regarding the repository's commit history: I chose to clear earlier commit recor
 
 #### On Linux / macOS (Makefile)
 ```bash
-# Automatically downloads LiteFish-net-v6-threats.bin if not present locally (or pass EVALFILE=...)
-make native
+# Default on x86_64: builds a single 4-tier universal automatch binary
+# (AVX-512 / AVX2+BMI2 / AVX2 / SSE4.1 with runtime CPUID dispatch + Full LTO)
+# Automatically downloads Fish_123026FTRP3.bin if not present locally (or pass EVALFILE=...)
+make
+
+# Recommended release build with per-tier PGO + internalized Full LTO (Clang + LLVM opt)
+make PGO=1 STATIC=1
+
+# GCC fallback for 4-tier universal automatch binary (no LLVM opt required)
+make automatch-gcc STATIC=1
 
 # Download default NNUE weights explicitly
 make net
 
-# Portable / CI targets (add PGO=1 for profile-guided optimization)
-make avx512    STATIC=1   # sparkfish-4.1-linux-avx512
-make avx2-bmi2 STATIC=1   # sparkfish-4.1-linux-avx2-bmi2
-make avx2      STATIC=1   # sparkfish-4.1-linux-avx2 (no PEXT)
-make sse41     STATIC=1   # sparkfish-4.1-linux-sse41
+# Single-tier native / OpenBench / ARM64 targets
+make openbench EXE=SparkFish EVALFILE=/path/to/Fish_123026FTRP3.bin
+make linux-arm64
+make macos-arm64
+make macos-x64
 
-# Explicit embedded NNUE path (OpenBench standard)
-make EXE=SparkFish EVALFILE=/path/to/LiteFish-net-v6-threats.bin
-
-# Build with Clang + 3-stage IR-PGO + Full-LTO
-make native CXX=clang++ CC=clang PGO=1
+# Inspect detected CPU features and selected ISA tier
+./SparkFish-4.1-Beta-automatch --cpu
 ```
 
-#### On Windows (Clang/LLVM IR-PGO + Full-LTO or MSVC)
-```bash
-# 1. Compile Syzygy C module (MSVC example)
-cl /nologo /I src\syzygy /std:c11 /experimental:c11atomics /O2 /Oi /GL /arch:AVX2 /DNDEBUG /D_CRT_SECURE_NO_WARNINGS /c src\syzygy\tbprobe.c
+#### On Windows (Clang/LLVM 4-Tier Universal Automatch with PGO + Full LTO)
+Windows release binaries are built as a single universal `SparkFish 4.1 Beta_automatch.exe` containing all 4 x86-64 ISA tiers (`avx512`, `bmi2`, `avx2`, `sse41`) compiled with per-tier PGO and LLVM `opt -passes="internalize,lto<O3>"` Full LTO, sharing a single embedded `Fish_123026FTRP3.bin` resource (`101 RCDATA`) and dispatching automatically via CPUID + OSXSAVE at startup.
+See [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml) for the complete automated Windows universal build pipeline.
 
-# 2. Compile PGO-instrumented build
-cl /nologo /I src /I src\syzygy /std:c++20 /O2 /Oi /GL /arch:AVX2 /DNDEBUG /EHsc /Fe:SparkFish_AVX2_Gen.exe src\main.cpp tbprobe.obj nnue_embed.res /link /LTCG /GENPROFILE /STACK:8388608
+```powershell
+# Check detected CPU features and automatically selected ISA tier
+.\SparkFish 4.1 Beta_automatch.exe --cpu
 
-# 3. Collect PGO profile data
-SparkFish_AVX2_Gen.exe bench 14
-
-# 4. Compile final PGO-optimized binary
-cl /nologo /I src /I src\syzygy /std:c++20 /O2 /Oi /GL /arch:AVX2 /DNDEBUG /EHsc /Fe:SparkFish_AVX2.exe src\main.cpp tbprobe.obj nnue_embed.res /link /LTCG /USEPROFILE /PGD:SparkFish_AVX2_Gen.pgd /STACK:8388608
+# Optionally force a specific ISA tier for testing (avx512 | bmi2 | avx2 | sse41)
+.\SparkFish 4.1 Beta_automatch.exe --arch=avx2 bench 12
 ```
 
 ## 2. Basic UCI Usage
@@ -190,11 +192,11 @@ cutechess-cli \
 ---
 
 ## 5. The Core of the Engine
-**SparkFish 4.1 Alpha** is powered by a **Bullet 1.0** NNUE architecture (`LiteFish-net-v6-threats.bin`), featuring a **`(768 × 16 horizontally mirrored king buckets + 23,296 slider threats = 35,584) -> 1024 (SCReLU) × 2 -> 1 × 8`** pure `int16_t` topology (`72,910,864` B raw / `72,910,912` B 64B-padded) with **AVX-512 / AVX2 / ARM64 NEON** vectorized inference, pipelined threat-table prefetching, and `[2][2][16]` FinnyTable incremental king-bucket caching.
-> **Note:** NNUE weights only work with the corresponding engine versions listed in the release notes; do not mix weights across incompatible architectures (e.g., 4.0 `K32H3` vs 4.1 Alpha Bullet 1.0 Threats).
+**SparkFish 4.1 Beta** is powered by a single-network **FullThreats + PP_3Wide + Input-PSQT + Pairwise** NNUE architecture (`Fish_123026FTRP3.bin`), featuring a **`(704 × 32 horizontally mirrored king buckets + 59,808 full threats + 4,560 piece-pair features = 86,896) -> 1024 (Pairwise CReLU -> 512) × 2 -> 32 (CReLU || SCReLU) -> 32 -> 1 × 8`** topology with **`86,896 × 8` input-level PSQT** (`113,773,344` B raw / `113,773,376` B 64B-padded), **AVX-512 / AVX2+BMI2 / AVX2 / SSE4.1 / ARM64 NEON** vectorized inference, NNZ-sparse L1 matmul, and FinnyTable incremental king-bucket caching.
+> **Note:** NNUE weights only work with the corresponding engine versions listed in the release notes; do not mix weights across incompatible architectures (e.g., 4.0 `K32H3` or 4.1 Alpha vs 4.1 Beta `FullThreats + PP_3Wide`).
 
 ## 6. NNUE Training Data & Attribution
-The NNUE weights for SparkFish 4.1 Alpha are trained with [`jw1912/bullet`](https://github.com/jw1912/bullet) using publicly available binpack datasets alongside self-play data generated by SparkFish's built-in `--datagen` module:
+The NNUE weights for SparkFish 4.1 Beta are trained with [`jw1912/bullet`](https://github.com/jw1912/bullet) using publicly available binpack datasets alongside self-play data generated by SparkFish's built-in `--datagen` module:
 - **Public Datasets**: Stockfish Hugging Face binpack datasets (`official-stockfish/master-binpacks`, `official-stockfish/master-smallnet-binpacks`).
 - **Database Attribution**: Contains information derived from Leela Chess Zero (Lc0) training data, made available under the [Open Database License (ODbL) v1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 - Any rights in individual contents of the database are licensed under the [Database Contents License (DbCL) v1.0](https://opendatacommons.org/licenses/dbcl/1-0/).
@@ -205,7 +207,7 @@ Most of the current version source code was written with AI assistance (Gemini 4
 ## 8. License
 SparkFish is free, open-source software:
 - **Versions 1.0 – 4.0:** Distributed under the **GNU GPLv3** (`GPL-3.0`).
-- **Version 4.1 Alpha and later:** Distributed under the **GNU AGPLv3** (`AGPL-3.0`).
+- **Version 4.1 Beta and later:** Distributed under the **GNU AGPLv3** (`AGPL-3.0`).
 
 See [CREDITS.md](CREDITS.md) for attributions and acknowledgements, and [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines.
 

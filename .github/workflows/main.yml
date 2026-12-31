@@ -1,33 +1,22 @@
-name: Build SparkFish 4.1 Alpha Linux
+name: Build SparkFish 4.1 Beta Linux
 
 on:
   workflow_dispatch:
     inputs:
       evalfile_url:
-        description: "Direct download URL for NNUE weights (LiteFish-net-v6-threats.bin). Leave empty to build without embedded NNUE."
+        description: "Direct download URL for NNUE weights (Fish_123026FTRP3.bin). Leave empty to build without embedded NNUE."
         required: false
-        default: "https://huggingface.co/datasets/Charles102221/SparkFish-network/resolve/main/sparkfish_threats_v1_sb600.bin"
+        default: "https://huggingface.co/datasets/Charles102221/SparkFish-network/resolve/main/Fish_123026FTRP3.bin"
+      pgo:
+        description: "Enable per-tier PGO + internalized Full LTO (recommended)"
+        type: boolean
+        required: false
+        default: true
 
 jobs:
-  build-linux:
-    name: Linux (${{ matrix.target }})
+  build-linux-automatch:
+    name: Linux x86-64 Universal Automatch
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: avx512
-            artifact: sparkfish-4.1-linux-avx512
-            can_run: false
-          - target: avx2-bmi2
-            artifact: sparkfish-4.1-linux-avx2-bmi2
-            can_run: true
-          - target: avx2
-            artifact: sparkfish-4.1-linux-avx2
-            can_run: true
-          - target: sse41
-            artifact: sparkfish-4.1-linux-sse41
-            can_run: true
 
     steps:
       - name: Checkout repository
@@ -38,7 +27,9 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential g++ file curl
+          sudo apt-get install -y clang llvm lld make file curl
+          clang++ --version
+          opt --version
 
       - name: Download / prepare NNUE network
         shell: bash
@@ -49,15 +40,15 @@ jobs:
           EVALFILE_PATH=""
           if [ -n "$EVALFILE_URL" ]; then
             echo "Downloading NNUE from: $EVALFILE_URL"
-            curl -fL --retry 3 --retry-delay 5 "$EVALFILE_URL" -o LiteFish-net-v6-threats.bin
-            if [ "$(stat -c%s LiteFish-net-v6-threats.bin)" -lt 70000000 ]; then
-              echo "::error::Downloaded NNUE file is unexpectedly small (< 70 MB)."
+            curl -fL --retry 3 --retry-delay 5 "$EVALFILE_URL" -o Fish_123026FTRP3.bin
+            if [ "$(stat -c%s Fish_123026FTRP3.bin)" -lt 110000000 ]; then
+              echo "::error::Downloaded NNUE file is unexpectedly small (< 110 MB)."
               exit 1
             fi
-            EVALFILE_PATH="LiteFish-net-v6-threats.bin"
+            EVALFILE_PATH="Fish_123026FTRP3.bin"
           else
-            for cand in "LiteFish-net-v6-threats.bin" "src/LiteFish-net-v6-threats.bin" "sparkfish_threats_v1_sb600.bin" "src/sparkfish_threats_v1_sb600.bin"; do
-              if [ -f "$cand" ] && [ "$(stat -c%s "$cand")" -ge 70000000 ]; then
+            for cand in "Fish_123026FTRP3.bin" "src/Fish_123026FTRP3.bin"; do
+              if [ -f "$cand" ] && [ "$(stat -c%s "$cand")" -ge 110000000 ]; then
                 EVALFILE_PATH="$cand"
                 break
               fi
@@ -69,36 +60,45 @@ jobs:
             echo "EVALFILE_ARG=EVALFILE=$EVALFILE_PATH" >> "$GITHUB_ENV"
             echo "HAS_EMBEDDED_NNUE=true" >> "$GITHUB_ENV"
           else
-            echo "::notice::No NNUE URL or local file (>=70MB) provided; building without embedded NNUE."
+            echo "::notice::No NNUE URL or local file (>=110MB) provided; building without embedded NNUE."
             echo "EVALFILE_ARG=NO_NET=1" >> "$GITHUB_ENV"
             echo "HAS_EMBEDDED_NNUE=false" >> "$GITHUB_ENV"
           fi
 
-      - name: Build ${{ matrix.artifact }}
+      - name: Build sparkfish-4.1-beta-linux-automatch
+        env:
+          USE_PGO: ${{ inputs.pgo }}
         run: |
           set -euo pipefail
-          make ${{ matrix.target }} CXX=g++ CC=gcc STATIC=1 EXE="${{ matrix.artifact }}" ${EVALFILE_ARG}
-          chmod +x "${{ matrix.artifact }}"
-          file "${{ matrix.artifact }}"
-          ls -lh "${{ matrix.artifact }}"
+          PGO_FLAG="PGO=0"
+          if [ "$USE_PGO" = "true" ]; then
+            PGO_FLAG="PGO=1"
+          fi
+          make automatch CXX=clang++ CC=clang STATIC=1 ${PGO_FLAG} EXE="sparkfish-4.1-beta-linux-automatch" ${EVALFILE_ARG}
+          chmod +x "sparkfish-4.1-beta-linux-automatch"
+          file "sparkfish-4.1-beta-linux-automatch"
+          ls -lh "sparkfish-4.1-beta-linux-automatch"
 
-      - name: Smoke test & verify embedded NNUE
-        if: ${{ matrix.can_run }}
+      - name: Smoke test & verify embedded NNUE across ISA tiers
         run: |
           set -euo pipefail
-          rm -f LiteFish-net-v6-threats.bin sparkfish_threats_v1_sb600.bin
-          OUT=$(printf "uci\nisready\nquit\n" | "./${{ matrix.artifact }}")
+          rm -f Fish_123026FTRP3.bin
+          "./sparkfish-4.1-beta-linux-automatch" --cpu
+          OUT=$(printf "uci\nisready\nquit\n" | "./sparkfish-4.1-beta-linux-automatch")
           echo "$OUT"
-          echo "$OUT" | grep -q "id name SparkFish 4.1 Alpha"
+          echo "$OUT" | grep -q "id name SparkFish 4.1 Beta"
           echo "$OUT" | grep -q "option name OwnBook type check default false"
           if [ "$HAS_EMBEDDED_NNUE" = "true" ]; then
             echo "$OUT" | grep -q "loaded and verified"
           fi
-          "./${{ matrix.artifact }}" --self-test
+          "./sparkfish-4.1-beta-linux-automatch" --self-test
+          "./sparkfish-4.1-beta-linux-automatch" --arch=avx2 --self-test
+          "./sparkfish-4.1-beta-linux-automatch" --arch=sse41 --self-test
+          "./sparkfish-4.1-beta-linux-automatch" bench 12
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}
+          name: sparkfish-4.1-beta-linux-automatch
+          path: sparkfish-4.1-beta-linux-automatch
           if-no-files-found: error

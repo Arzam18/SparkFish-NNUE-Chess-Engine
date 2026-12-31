@@ -22,9 +22,9 @@ Like most modern chess engines, SparkFish implements well-established computer c
 
 ## 3. NNUE Architecture, Training & Datasets
 
-### 3.1 Evaluation Network (SparkFish 4.1 Alpha)
-- **Architecture**: Bullet 1.0 parallel PSQ + Slider Threats NNUE:  
-  `(768 × 16 horizontally mirrored king buckets + 23,296 slider threats = 35,584) -> 1024 (SCReLU) × 2 -> 1 × 8` (pure `int16_t` weights, `LiteFish-net-v6-threats.bin`).
+### 3.1 Evaluation Network (SparkFish 4.1 Beta)
+- **Architecture**: Single-network `FullThreats + PP_3Wide + Input-PSQT + Pairwise` NNUE:  
+  `(704 × 32 horizontally mirrored king buckets + 59,808 full threats + 4,560 piece-pair features = 86,896) -> 1024 (Pairwise CReLU -> 512) × 2 -> 32 (CReLU || SCReLU) -> 32 -> 1 × 8` + `Input-PSQT (86,896 × 8)` (`Fish_123026FTRP3.bin`).
 - **Inference**: Custom C++20 incremental accumulator updates, FinnyTable king-bucket caching, and SIMD kernels (**AVX-512**, **AVX2**, **ARM64 NEON**) written specifically for SparkFish.
 - **Trainer**: [`jw1912/bullet`](https://github.com/jw1912/bullet) (Bullet 1.0).
 
@@ -67,4 +67,4 @@ Some internal C++ namespace and test identifiers (such as `valkyrie` / `SparkChe
 ## 7. License
 
 - **Versions 1.0 – 4.0**: GNU GPLv3 (`GPL-3.0`)
-- **Version 4.1 Alpha and later**: GNU AGPLv3 (`AGPL-3.0`)
+- **Version 4.1 Beta and later**: GNU AGPLv3 (`AGPL-3.0`)

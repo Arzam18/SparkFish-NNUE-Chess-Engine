@@ -1,0 +1,286 @@
+name: Build SparkFish 4.1 Beta Windows Universal
+
+on:
+  workflow_dispatch:
+    inputs:
+      evalfile_url:
+        description: "Direct download URL for NNUE weights (Fish_123026FTRP3.bin). Leave empty to build without embedded NNUE."
+        required: false
+        default: "https://huggingface.co/datasets/Charles102221/SparkFish-network/resolve/main/Fish_123026FTRP3.bin"
+      pgo:
+        description: "Enable per-tier PGO + internalized Full LTO (recommended)"
+        type: boolean
+        required: false
+        default: true
+
+jobs:
+  build-windows-universal:
+    name: Windows x86-64 Universal Automatch
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Setup MSVC x64 developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Ensure matched LLVM/Clang toolchain (with opt, llvm-rc, llvm-profdata, lld)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $llvmBin = "C:\Program Files\LLVM\bin"
+          $required = @("clang++.exe", "clang.exe", "opt.exe", "llvm-profdata.exe", "llvm-rc.exe", "llvm-objdump.exe", "lld-link.exe")
+
+          function Test-LlvmBin($dir) {
+            if (-not (Test-Path $dir)) { return $false }
+            foreach ($exe in $required) {
+              if (-not (Test-Path (Join-Path $dir $exe))) { return $false }
+            }
+            return $true
+          }
+
+          if (-not (Test-LlvmBin $llvmBin)) {
+            Write-Host "Installing full LLVM toolchain via Chocolatey..."
+            choco install llvm --no-progress -y
+          }
+
+          if (-not (Test-LlvmBin $llvmBin)) {
+            throw "Required LLVM tools not found in $llvmBin"
+          }
+
+          # Prepend matched LLVM bin directory so clang++, opt, llvm-profdata, and lld share the exact same version
+          Add-Content -Path $env:GITHUB_PATH -Value $llvmBin
+          $env:PATH = "$llvmBin;$env:PATH"
+          clang++ --version
+          opt --version
+
+      - name: Download / prepare NNUE network & compile Windows resource
+        shell: pwsh
+        env:
+          EVALFILE_URL: ${{ inputs.evalfile_url }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path build_tmp | Out-Null
+
+          $evalPath = ""
+          if (-not [string]::IsNullOrWhiteSpace($env:EVALFILE_URL)) {
+            Write-Host "Downloading NNUE from: $env:EVALFILE_URL"
+            curl.exe -fL --retry 3 --retry-delay 5 $env:EVALFILE_URL -o Fish_123026FTRP3.bin
+            if ($LASTEXITCODE -ne 0) { throw "Failed to download NNUE weights" }
+            $sz = (Get-Item Fish_123026FTRP3.bin).Length
+            if ($sz -lt 110000000) { throw "Downloaded NNUE file is unexpectedly small ($sz bytes)." }
+            $evalPath = "Fish_123026FTRP3.bin"
+          } else {
+            foreach ($cand in @("Fish_123026FTRP3.bin", "src\Fish_123026FTRP3.bin")) {
+              if ((Test-Path $cand) -and ((Get-Item $cand).Length -ge 110000000)) {
+                $evalPath = $cand
+                break
+              }
+            }
+          }
+
+          if ($evalPath -ne "") {
+            $rcPath = $evalPath -replace '\\', '/'
+            Set-Content -Path "nnue_embed.rc" -Value "101 RCDATA `"$rcPath`"" -Encoding Ascii
+            llvm-rc /fo build_tmp\nnue_embed.res nnue_embed.rc
+            if ($LASTEXITCODE -ne 0) { throw "llvm-rc failed" }
+            Remove-Item -Force nnue_embed.rc
+            Add-Content -Path $env:GITHUB_ENV -Value "RES_OBJ=build_tmp\nnue_embed.res"
+            Add-Content -Path $env:GITHUB_ENV -Value "HAS_EMBEDDED_NNUE=true"
+            Get-Item build_tmp\nnue_embed.res | Format-Table Name, Length
+          } else {
+            Write-Host "::notice::No NNUE URL or local file (>=110MB) provided; building without embedded NNUE."
+            Add-Content -Path $env:GITHUB_ENV -Value "RES_OBJ="
+            Add-Content -Path $env:GITHUB_ENV -Value "HAS_EMBEDDED_NNUE=false"
+          }
+
+      - name: Build SparkFish 4.1 Beta_automatch.exe (4-tier PGO + internalized Full LTO)
+        shell: pwsh
+        env:
+          USE_PGO: ${{ inputs.pgo }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $resArgs = @()
+          if (-not [string]::IsNullOrWhiteSpace($env:RES_OBJ)) {
+            $resArgs += $env:RES_OBJ
+          }
+
+          function Invoke-Step($exe, $argList) {
+            & $exe @argList
+            if ($LASTEXITCODE -ne 0) {
+              throw "Command failed ($LASTEXITCODE): $exe $($argList -join ' ')"
+            }
+          }
+
+          Write-Host "[1/4] Compiling baseline x86-64 dispatcher and Syzygy C module..."
+          Invoke-Step "clang" @("-std=c11", "-O3", "-DNDEBUG", "-mpopcnt", "-mno-avx", "-mno-sse4.1", "-Wno-deprecated-declarations", "-Wno-macro-redefined", "-Isrc", "-Isrc\syzygy", "-c", "src\syzygy\tbprobe.c", "-o", "build_tmp\tbprobe_base.obj")
+          Invoke-Step "clang++" @("-std=c++20", "-O3", "-DNDEBUG", "-mno-avx", "-mno-sse4.1", "-c", "src\main.cpp", "-o", "build_tmp\main_dispatch.obj")
+
+          $tiers = @{
+            avx512 = @("-mavx512f", "-mavx512bw", "-mavx512vl", "-mavx512dq", "-mavx2", "-mbmi2", "-mfma", "-mpopcnt")
+            bmi2   = @("-mavx2", "-mbmi2", "-mfma", "-mpopcnt")
+            avx2   = @("-mavx2", "-mfma", "-mpopcnt", "-DVALKYRIE_NO_PEXT")
+            sse41  = @("-msse4.1", "-mpopcnt", "-DVALKYRIE_NO_PEXT")
+          }
+          $codegenFlags = @{
+            avx512 = @("-mavx512f", "-mavx512bw", "-mavx512vl", "-mavx512dq", "-mavx2", "-mbmi2", "-mfma", "-mpopcnt")
+            bmi2   = @("-mavx2", "-mbmi2", "-mfma", "-mpopcnt")
+            avx2   = @("-mavx2", "-mfma", "-mpopcnt")
+            sse41  = @("-msse4.1", "-mpopcnt")
+          }
+
+          $pgoMap = @{ avx512 = ""; bmi2 = ""; avx2 = ""; sse41 = "" }
+
+          if ($env:USE_PGO -eq "true") {
+            Write-Host "[2/4] Probing host runner CPU and collecting per-tier PGO profiles..."
+            Set-Content -Path "build_tmp\probe_stubs.cpp" -Value 'extern "C" { int sparkfish_entry_avx512(int,char**){return 0;} int sparkfish_entry_bmi2(int,char**){return 0;} int sparkfish_entry_avx2(int,char**){return 0;} int sparkfish_entry_sse41(int,char**){return 0;} }' -Encoding Ascii
+            Invoke-Step "clang++" @("-O2", "-mno-avx", "-mno-sse4.1", "-fuse-ld=lld", "build_tmp\main_dispatch.obj", "build_tmp\probe_stubs.cpp", "-o", "build_tmp\cpu_probe.exe")
+            $cpuLine = (& ".\build_tmp\cpu_probe.exe" --cpu) -join " "
+            Write-Host "  Host probe: $cpuLine"
+
+            $canRun = @{
+              sse41  = ($cpuLine -match "SSE4\.1=1" -and $cpuLine -match "POPCNT=1")
+              avx2   = ($cpuLine -match "AVX2=1"    -and $cpuLine -match "FMA=1")
+              bmi2   = ($cpuLine -match "AVX2=1"    -and $cpuLine -match "BMI2=1" -and $cpuLine -match "FMA=1")
+              avx512 = ($cpuLine -match "AVX512=1"  -and $cpuLine -match "BMI2=1")
+            }
+
+            foreach ($t in @("sse41", "avx2", "bmi2", "avx512")) {
+              if (-not $canRun[$t]) {
+                Write-Host "  Skipping live PGO run for unsupported host tier: $t"
+                continue
+              }
+              $stub = "build_tmp\stub_$t.cpp"
+              Set-Content -Path $stub -Value "extern `"C`" int sparkfish_entry_$t(int,char**); int main(int c,char**v){return sparkfish_entry_$t(c,v);}" -Encoding Ascii
+              $profDir = "build_tmp\prof_$t"
+              $genExe  = "build_tmp\pgo_$t.exe"
+              $profOut = "build_tmp\$t.profdata"
+
+              $genArgs = @("-std=c++20", "-O3", "-DNDEBUG") + $tiers[$t] + @(
+                "-Isrc", "-Isrc\syzygy",
+                "-DSPARKFISH_ARCH_ENTRY=sparkfish_entry_$t",
+                "-DSPARKFISH_ARCH_NAME=`"$t`"",
+                "-fprofile-generate=$profDir",
+                "-fuse-ld=lld", "-Wl,/STACK:8388608",
+                "src\arch_core.cpp", $stub, "build_tmp\tbprobe_base.obj"
+              ) + $resArgs + @("-o", $genExe)
+
+              Invoke-Step "clang++" $genArgs
+              Invoke-Step ".\$genExe" @("bench", "14")
+              Invoke-Step "llvm-profdata" @("merge", "-output=$profOut", $profDir)
+              $pgoMap[$t] = $profOut
+              Write-Host "  Collected PGO profile for tier: $t"
+            }
+
+            if ($pgoMap["avx2"] -eq "")   { $pgoMap["avx2"]   = $pgoMap["sse41"] }
+            if ($pgoMap["bmi2"] -eq "")   { $pgoMap["bmi2"]   = $pgoMap["avx2"] }
+            if ($pgoMap["avx512"] -eq "") { $pgoMap["avx512"] = $pgoMap["bmi2"] }
+          }
+
+          Write-Host "[3/4] Compiling 4 ISA tiers with internalized Full LTO..."
+          foreach ($t in @("avx512", "bmi2", "avx2", "sse41")) {
+            $preBc = "build_tmp\${t}_pre.bc"
+            $ltoBc = "build_tmp\${t}_lto.bc"
+            $obj   = "build_tmp\arch_${t}.obj"
+
+            $pgoArgs = @()
+            if ($pgoMap[$t] -ne "") {
+              $pgoArgs = @("-fprofile-use=$($pgoMap[$t])", "-Wno-profile-instr-unprofiled")
+            }
+
+            $compileArgs = @("-std=c++20", "-O3", "-DNDEBUG") + $tiers[$t] + @("-flto") + $pgoArgs + @(
+              "-Isrc", "-Isrc\syzygy",
+              "-DSPARKFISH_ARCH_ENTRY=sparkfish_entry_$t",
+              "-DSPARKFISH_ARCH_NAME=`"$t`"",
+              "-c", "src\arch_core.cpp", "-o", $preBc
+            )
+            Invoke-Step "clang++" $compileArgs
+            Invoke-Step "opt" @("-passes=internalize,lto<O3>", "-internalize-public-api-list=sparkfish_entry_$t", $preBc, "-o", $ltoBc)
+            Invoke-Step "clang++" (@("-O3") + $codegenFlags[$t] + @("-c", $ltoBc, "-o", $obj))
+          }
+
+          Write-Host "[4/4] Linking SparkFish 4.1 Beta_automatch.exe..."
+          $linkArgs = @(
+            "-O3", "-fuse-ld=lld", "-Wl,/STACK:8388608",
+            "build_tmp\main_dispatch.obj",
+            "build_tmp\arch_sse41.obj",
+            "build_tmp\arch_avx2.obj",
+            "build_tmp\arch_bmi2.obj",
+            "build_tmp\arch_avx512.obj",
+            "build_tmp\tbprobe_base.obj"
+          ) + $resArgs + @("-o", "SparkFish 4.1 Beta_automatch.exe")
+          Invoke-Step "clang++" $linkArgs
+
+          Get-Item "SparkFish 4.1 Beta_automatch.exe" | Format-Table Name, Length
+
+      - name: Audit ISA disassembly isolation
+        shell: python
+        run: |
+          import subprocess, re
+
+          def audit(obj, expect_zmm, expect_ymm, expect_pext):
+              hdr = subprocess.check_output(["llvm-objdump", "-h", obj], text=True)
+              crt = [l.strip() for l in hdr.splitlines() if "CRT$XCU" in l.upper()]
+              dis = subprocess.check_output(["llvm-objdump", "-d", obj], text=True)
+              zmm  = len(re.findall(r"%zmm\d+", dis))
+              ymm  = len(re.findall(r"%ymm\d+", dis))
+              pext = len(re.findall(r"\tpext[lq]?\s", dis))
+              print(f"{obj:30s} | zmm={zmm:5d} | ymm={ymm:5d} | pext={pext:3d} | CRT$XCU={crt}")
+              assert not crt, f"Unexpected .CRT$XCU initializer in {obj}: {crt}"
+              if not expect_zmm:  assert zmm == 0,  f"Unexpected ZMM instructions in {obj}"
+              if not expect_ymm:  assert ymm == 0,  f"Unexpected YMM instructions in {obj}"
+              if not expect_pext: assert pext == 0, f"Unexpected PEXT instructions in {obj}"
+              if expect_zmm:      assert zmm > 0,   f"Expected ZMM instructions in {obj}"
+              if expect_ymm:      assert ymm > 0,   f"Expected YMM instructions in {obj}"
+              if expect_pext:     assert pext > 0,  f"Expected PEXT instructions in {obj}"
+
+          audit(r"build_tmp\main_dispatch.obj", False, False, False)
+          audit(r"build_tmp\tbprobe_base.obj",  False, False, False)
+          audit(r"build_tmp\arch_sse41.obj",    False, False, False)
+          audit(r"build_tmp\arch_avx2.obj",     False, True,  False)
+          audit(r"build_tmp\arch_bmi2.obj",     False, True,  True)
+          audit(r"build_tmp\arch_avx512.obj",   True,  True,  True)
+          print("ISA isolation audit PASSED.")
+
+      - name: Smoke test & verify embedded NNUE across ISA tiers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Remove-Item -Force -ErrorAction SilentlyContinue Fish_123026FTRP3.bin
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue build_tmp
+
+          $exe = ".\SparkFish 4.1 Beta_automatch.exe"
+          & $exe --cpu
+          if ($LASTEXITCODE -ne 0) { throw "--cpu failed" }
+
+          $uciOut = ("uci`nisready`nquit`n" | & $exe) -join "`n"
+          Write-Host $uciOut
+          if ($uciOut -notmatch "id name SparkFish 4\.1 Beta") { throw "Missing id name SparkFish 4.1 Beta" }
+          if ($uciOut -notmatch "option name OwnBook type check default false") { throw "Missing OwnBook option" }
+          if ($env:HAS_EMBEDDED_NNUE -eq "true" -and $uciOut -notmatch "loaded and verified") {
+            throw "Embedded NNUE did not load"
+          }
+
+          & $exe --self-test
+          if ($LASTEXITCODE -ne 0) { throw "Default tier self-test failed" }
+
+          & $exe --arch=avx2 --self-test
+          if ($LASTEXITCODE -ne 0) { throw "avx2 tier self-test failed" }
+
+          & $exe --arch=sse41 --self-test
+          if ($LASTEXITCODE -ne 0) { throw "sse41 tier self-test failed" }
+
+          & $exe bench 12
+          if ($LASTEXITCODE -ne 0) { throw "bench 12 failed" }
+
+      - name: Upload Windows Universal artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SparkFish-4.1-Beta-Windows-Automatch
+          path: SparkFish 4.1 Beta_automatch.exe
+          if-no-files-found: error

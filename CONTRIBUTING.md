@@ -7,7 +7,7 @@ Thank you for your interest in contributing to **SparkFish**! Contributions — 
 ## 1. Reporting Issues
 
 Before opening a new issue, please check existing issues to avoid duplicates. When reporting a bug, please include:
-- **Engine version & build target** (e.g., `SparkFish 4.1 Alpha`, `linux-avx2-bmi2`, `android-arm64`)
+- **Engine version & build target** (e.g., `SparkFish 4.1 Beta`, `linux-automatch`, `windows-automatch`, `android-arm64`)
 - **Compiler & OS** (e.g., Clang 23 / GCC 13, Ubuntu 24.04 / Windows 11)
 - **Exact reproduction steps**: FEN / move sequence, UCI options (`Hash`, `Threads`, `UCI_Chess960`, `SyzygyPath`, etc.), and expected vs. actual output
 
@@ -22,7 +22,7 @@ Before opening a new issue, please check existing issues to avoid duplicates. Wh
 - **No large binaries**: Never commit compiled executables, object files, PGO profiles, or `.bin`/`.nnue` weight files to the repository.
 
 ### Required Verification Before Submitting
-1. **Build cleanly** on your target platform (e.g., `make native` or `make avx2-bmi2`).
+1. **Build cleanly** on your target platform (e.g., `make`, `make PGO=1`, or `make openbench`).
 2. **Run the built-in self-test suite** and verify all checks pass:
    ```bash
    ./SparkFish --self-test
