@@ -91,6 +91,10 @@ inline constexpr int kDrawScore     = 0;
     return score >= kMateThreshold || score <= -kMateThreshold;
 }
 
+[[nodiscard]] constexpr bool is_decisive_score(int score) noexcept {
+    return score >= kTbWinThreshold || score <= -kTbWinThreshold;
+}
+
 [[nodiscard]] constexpr int cp_piece_value(PieceType pt) noexcept {
     switch (pt) {
         case PieceType::Pawn:   return 100;
@@ -160,8 +164,8 @@ inline constexpr std::array<int, 7> kPieceValue = {
 }
 
 // Mix a position key with a coarse 50-move-clock bucket salt for TT lookups and stores.
-// Counts below 14 stay unbucketed to preserve middlegame transposition reuse;
-// counts >= 14 rotate buckets every 8 half-moves to isolate rule-50 damping and draw horizons.
+// Counts below 60 stay unbucketed to preserve endgame transposition reuse;
+// counts >= 60 rotate buckets every 16 half-moves to isolate steep rule-50 damping and draw horizons.
 [[nodiscard]] constexpr uint64_t rule50_bucket_salt(int bucket) noexcept {
     uint64_t x = (static_cast<uint64_t>(bucket) + 1ULL) * 0x9e3779b97f4a7c15ULL;
     x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
@@ -170,8 +174,8 @@ inline constexpr std::array<int, 7> kPieceValue = {
 }
 
 [[nodiscard]] constexpr uint64_t adjust_key_rule50(uint64_t key, int halfmove_clock) noexcept {
-    if (halfmove_clock < 14) return key;
-    return key ^ rule50_bucket_salt((halfmove_clock - 14) / 8);
+    if (halfmove_clock < 60) return key;
+    return key ^ rule50_bucket_salt((halfmove_clock - 60) / 16);
 }
 
 [[nodiscard]] inline uint64_t tt_key(const Position& pos) noexcept {
@@ -1988,7 +1992,7 @@ public:
 
         int prev_score        = (limits_.initial_prev_score != kValueNone) ? limits_.initial_prev_score : 0;
         int avg_score         = limits_.initial_prev_score;
-        int64_t mean_sq_score = (limits_.initial_prev_score != kValueNone && !is_mate_score(limits_.initial_prev_score))
+        int64_t mean_sq_score = (limits_.initial_prev_score != kValueNone && !is_decisive_score(limits_.initial_prev_score))
             ? static_cast<int64_t>(limits_.initial_prev_score) * static_cast<int64_t>(std::abs(limits_.initial_prev_score))
             : 0LL;
         Move best_root_mv     = Move::null();
@@ -2015,7 +2019,7 @@ public:
             int beta  = kInfiniteScore;
 
             // Enable aspiration windows starting at depth >= 4 when a valid previous score is available
-            if (depth >= 4 && !is_mate_score(prev_score) && (depth > start_d || limits_.initial_prev_score != kValueNone)) {
+            if (depth >= 4 && !is_decisive_score(prev_score) && (depth > start_d || limits_.initial_prev_score != kValueNone)) {
                 const int center = (avg_score == kValueNone) ? prev_score : avg_score;
                 const int thread_offset = static_cast<int>(limits_.thread_id & 7);
                 const int64_t sq_term = std::abs(mean_sq_score) / 10240LL;
@@ -2076,7 +2080,7 @@ public:
             prev_score = score;
             const bool best_changed =
                 (ctx_->pv_length[0] > 0 && !ctx_->pv_table[0][0].is_none() && ctx_->pv_table[0][0] != best_root_mv);
-            if (!is_mate_score(score)) {
+            if (!is_decisive_score(score)) {
                 const int64_t v2 = static_cast<int64_t>(score) * static_cast<int64_t>(std::abs(score));
                 if (avg_score == kValueNone || best_changed) {
                     avg_score     = score;
@@ -2150,7 +2154,7 @@ public:
                     const bool low_time_budget = (cur_soft_ms < 1500);
 
                     // 1. Multi-factor continuous scaling (enabled at depth >= 8 to preserve tactical horizon)
-                    if (depth >= 8 && !is_mate_score(prev_score)) {
+                    if (depth >= 8 && !is_decisive_score(prev_score)) {
                         // (a) NodeTM: shorten when nodes concentrate on best move, extend on contention
                         double node_scale = 1.0;
                         if (!best_root_mv.is_none() && stats_.nodes > 0) {
@@ -2168,8 +2172,10 @@ public:
                             : 1.0;
 
                         // (c) Continuous falling_eval (combines iteration drop and cross-move drop, damped in decisive/drawn evals)
-                        const double iter_drop = (depth >= 2) ? static_cast<double>(last_score - score) : 0.0;
-                        const double prev_drop = (limits_.prev_search_score != kValueNone && !is_mate_score(limits_.prev_search_score))
+                        const double iter_drop = (depth >= 2 && !is_decisive_score(last_score))
+                            ? static_cast<double>(last_score - score)
+                            : 0.0;
+                        const double prev_drop = (limits_.prev_search_score != kValueNone && !is_decisive_score(limits_.prev_search_score))
                             ? static_cast<double>(limits_.prev_search_score - score)
                             : 0.0;
                         const double raw_drop = 0.70 * iter_drop + 0.30 * prev_drop;
@@ -2484,14 +2490,14 @@ private:
     int   nmp_min_ply_ = 0; // Minimum ply allowed for NMP during high-depth verification search
 
     // Smooth 50-move-rule evaluation damping (shuffling damping); does not modify raw_eval stored in TT.
-    // Preserves gentle damping for hmc <= 20 (90%..100%) and ramps linearly to 0% at hmc == 100.
+    // Preserves gentle linear damping for hmc <= 60 (100%..70%) and ramps continuously to 0% at hmc == 100.
     [[nodiscard]] static constexpr int apply_rule50_damping(int eval, int halfmove_clock) noexcept {
-        if (eval == kValueNone || is_mate_score(eval)) return eval;
+        if (eval == kValueNone || is_decisive_score(eval)) return eval;
         const int hmc = std::clamp(halfmove_clock, 0, 100);
-        if (hmc <= 20) {
+        if (hmc <= 60) {
             return (eval * (200 - hmc)) / 200;
         }
-        return (eval * (100 - hmc) * 9) / 800;
+        return (eval * (100 - hmc) * 7) / 400;
     }
 
     // Compute draw score for the side to move (converts UCI cp contempt to kEvalScale=220 internal units ~155 = 100 cp, preserving negamax sign)
@@ -2506,7 +2512,7 @@ private:
     // Anti-trade style bias: with positive contempt, penalizes piece/queen trades in balanced positions and tapers to 0 beyond ~2.0 pawns.
     // Calibrated to the 208 = 100 cp scale; clamped amplitude over the 300-unit taper preserves strict monotonicity.
     [[nodiscard]] int compute_style_bias(const Position& pos, int eval) const noexcept {
-        if (limits_.contempt == 0 || limits_.anti_trade <= 0 || is_mate_score(eval)) return 0;
+        if (limits_.contempt == 0 || limits_.anti_trade <= 0 || is_decisive_score(eval)) return 0;
 
         const int eff_style = std::clamp((limits_.contempt * limits_.anti_trade) / 100, -200, 200);
         if (eff_style == 0) return 0;
@@ -2537,7 +2543,7 @@ private:
     [[nodiscard]] int apply_style_bias(const Position& pos, int eval) const noexcept {
         const int bias = compute_style_bias(pos, eval);
         if (bias == 0) return eval;
-        return std::clamp(eval + bias, -kMateThreshold + 1, kMateThreshold - 1);
+        return std::clamp(eval + bias, -kTbWinThreshold + 1, kTbWinThreshold - 1);
     }
 
     // Check max_nodes on every call; only the main thread polls the OS clock and broadcasts helpers_stop on hard-time expiry
@@ -2658,14 +2664,14 @@ private:
         Move tt_move = Move::null();
         int  tt_score = kValueNone;
         const uint64_t pos_tt_key = tt_key(pos);
-        const bool allow_tt_cutoff = (pos.halfmove_clock() < 94);
+        const bool allow_tt_cutoff = (pos.halfmove_clock() < 90);
         if (tt_->probe(pos_tt_key, tte)) {
             tt_hit = true;
             ++stats_.tt_hits;
             tt_move = tte.move();
             tt_score = score_from_tt(tte.score, ply, pos.halfmove_clock());
             // Non-PV nodes use standard TT cutoffs; PV nodes never cut off in qsearch.
-            // Disable TT cutoffs at halfmove_clock >= 94 (the final rule-50 bucket) to prevent draw-horizon aliasing.
+            // Disable TT cutoffs at halfmove_clock >= 90 to prevent draw-horizon aliasing.
             if (!IsPV && allow_tt_cutoff &&
                 (tte.bound() == TTBound::Exact ||
                  (tte.bound() == TTBound::LowerBound && tt_score >= beta) ||
@@ -2706,11 +2712,11 @@ private:
             const int damped_stand_pat = apply_rule50_damping(raw_stand_pat, pos.halfmove_clock());
             stand_pat = apply_style_bias(
                 pos,
-                std::clamp(damped_stand_pat + q_corr, -kMateThreshold + 1, kMateThreshold - 1));
+                std::clamp(damped_stand_pat + q_corr, -kTbWinThreshold + 1, kTbWinThreshold - 1));
             best_score = stand_pat;
 
-            // Refine stand-pat baseline with TT score (PV nodes only trust deeper depth > 0 PVS entries; disabled at hmc >= 94)
-            if (allow_tt_cutoff && (!IsPV || tte.depth > 0) && tt_hit && !is_mate_score(tt_score) &&
+            // Refine stand-pat baseline with TT score (PV nodes only trust deeper depth > 0 PVS entries; disabled at hmc >= 90)
+            if (allow_tt_cutoff && (!IsPV || tte.depth > 0) && tt_hit && !is_decisive_score(tt_score) &&
                 (tte.bound() == TTBound::Exact ||
                  (tte.bound() == TTBound::LowerBound && tt_score > best_score) ||
                  (tte.bound() == TTBound::UpperBound && tt_score < best_score)))
@@ -2771,7 +2777,7 @@ private:
                     }
                 }
 
-                if (!IsPV && !is_recapture && legal_moves >= 2 && best_score > -kMateThreshold) {
+                if (!IsPV && !is_recapture && legal_moves >= 2 && best_score > -kTbWinThreshold) {
                     const int see_need = std::max(0, alpha - futility_base);
                     if (!see_ge(pos, m, see_need)) {
                         continue;
@@ -2918,7 +2924,7 @@ private:
         Move tt_move = Move::null();
         int  tt_score = kValueNone;
         const uint64_t pos_tt_key = tt_key(pos);
-        const bool allow_tt_cutoff = (pos.halfmove_clock() < 94);
+        const bool allow_tt_cutoff = (pos.halfmove_clock() < 90);
 
         if (excluded_move.is_none() && tt_->probe(pos_tt_key, tte)) {
             tt_hit = true;
@@ -2926,7 +2932,7 @@ private:
             tt_move = tte.move();
             tt_score = score_from_tt(tte.score, ply, pos.halfmove_clock());
 
-            // Direct TT cutoff on non-PV nodes when stored depth is sufficient (disabled at hmc >= 94 to prevent 50-move draw aliasing)
+            // Direct TT cutoff on non-PV nodes when stored depth is sufficient (disabled at hmc >= 90 to prevent 50-move draw aliasing)
             if (!IsPV && allow_tt_cutoff && tte.depth >= depth) {
                 if (tte.bound() == TTBound::Exact ||
                     (tte.bound() == TTBound::LowerBound && tt_score >= beta) ||
@@ -3090,14 +3096,14 @@ private:
                 compute_non_pawn_key(pos, Color::Black),
                 prev_piece, prev_to, prev2_piece, prev2_to, prev4_piece, prev4_to);
             const int damped_eval = apply_rule50_damping(raw_eval, pos.halfmove_clock());
-            const int obj_static_eval = std::clamp(damped_eval + corr, -kMateThreshold + 1, kMateThreshold - 1);
+            const int obj_static_eval = std::clamp(damped_eval + corr, -kTbWinThreshold + 1, kTbWinThreshold - 1);
             // Apply style bias consistently with quiescence so pruning, improving, and CorrHist share one scale while raw_eval remains objective in TT
             static_eval = apply_style_bias(pos, obj_static_eval);
             ctx_->node_stack[ply_idx].static_eval = static_eval;
 
-            // Refine eval using the TT score for forward pruning (Razoring/RFP/NMP/FP) without altering static_eval, improving, or CorrHist (disabled at hmc >= 94)
+            // Refine eval using the TT score for forward pruning (Razoring/RFP/NMP/FP) without altering static_eval, improving, or CorrHist (disabled at hmc >= 90)
             eval = static_eval;
-            if (allow_tt_cutoff && tt_hit && !is_mate_score(tt_score) &&
+            if (allow_tt_cutoff && tt_hit && !is_decisive_score(tt_score) &&
                 (tte.bound() == TTBound::Exact ||
                  (tte.bound() == TTBound::LowerBound && tt_score > eval) ||
                  (tte.bound() == TTBound::UpperBound && tt_score < eval)))
@@ -3167,7 +3173,7 @@ private:
             // (A0) Razoring: verify very low eval at shallow depths (depth <= 4) via quiescence search
             if (depth <= 4 &&
                 eval != kValueNone &&
-                std::abs(alpha) < kMateThreshold &&
+                std::abs(alpha) < kTbWinThreshold &&
                 eval + 160 + 167 * depth <= alpha)
             {
                 const int q_score = quiescence<false>(pos, ply, alpha, beta, 0, is_in_check ? 1 : 0);
@@ -3186,8 +3192,8 @@ private:
                 eval != kValueNone &&
                 eval >= beta &&
                 rfp_tt_ok &&
-                std::abs(beta) < kMateThreshold &&
-                std::abs(eval) < kMateThreshold)
+                std::abs(beta) < kTbWinThreshold &&
+                std::abs(eval) < kTbWinThreshold)
             {
                 int rfp_mult = std::min(61 + 4 * depth, 85);
                 if (!tt_hit) rfp_mult -= 10;
@@ -3206,8 +3212,8 @@ private:
                 tt_hit &&
                 tte.depth >= depth - 4 &&
                 (tte.bound() == TTBound::LowerBound || tte.bound() == TTBound::Exact) &&
-                std::abs(beta) < kMateThreshold &&
-                !is_mate_score(tt_score) &&
+                std::abs(beta) < kTbWinThreshold &&
+                !is_decisive_score(tt_score) &&
                 tt_score >= beta + 350)
             {
                 return tt_score;
@@ -3221,7 +3227,7 @@ private:
                 !prev_was_null &&
                 eval != kValueNone &&
                 eval >= beta &&
-                std::abs(beta) < kMateThreshold &&
+                std::abs(beta) < kTbWinThreshold &&
                 has_non_pawn_material(pos, pos.side_to_move()))
             {
                 const int r = 7 + depth / 3 + std::min(4, (eval - beta) / 269);
@@ -3270,8 +3276,8 @@ private:
             // (C) ProbCut: active from depth >= 3, test high-SEE captures/promotions via qsearch pre-check and reduced-depth PVS verification
             const int prob_beta = beta + 228 - (improving ? 55 : 0);
             if (depth >= 3 &&
-                std::abs(beta) < kMateThreshold &&
-                prob_beta < kMateThreshold &&
+                std::abs(beta) < kTbWinThreshold &&
+                prob_beta < kTbWinThreshold &&
                 static_eval != kValueNone)
             {
                 const int prob_depth = depth - (improving ? 5 : 4);
@@ -3280,7 +3286,7 @@ private:
                     tt_hit &&
                     tte.depth >= prob_tt_depth &&
                     (tte.bound() == TTBound::LowerBound || tte.bound() == TTBound::Exact) &&
-                    !is_mate_score(tt_score) &&
+                    !is_decisive_score(tt_score) &&
                     tt_score >= prob_beta)
                 {
                     return tt_score;
@@ -3418,8 +3424,8 @@ private:
 
             int known_move_check = (stage == PickerStage::QuietChecksRaw || stage == PickerStage::QuietChecksScored) ? 1 : -1;
 
-            // 1. Pruning guard: disable move-loop forward pruning on PV, in-check, first candidate move, or near-mate scores
-            if (!IsPV && !is_in_check && move_count > 1 && best_score > -kMateThreshold) {
+            // 1. Pruning guard: disable move-loop forward pruning on PV, in-check, first candidate move, or decisive scores
+            if (!IsPV && !is_in_check && move_count > 1 && best_score > -kTbWinThreshold) {
                 if (is_quiet) {
                     const bool move_gives_check = (known_move_check >= 0)
                         ? (known_move_check != 0)
@@ -3564,7 +3570,7 @@ private:
                 tt_hit &&
                 tte.depth >= depth - 3 &&
                 (tte.bound() == TTBound::LowerBound || tte.bound() == TTBound::Exact) &&
-                std::abs(tt_score) < kMateThreshold)
+                std::abs(tt_score) < kTbWinThreshold)
             {
                 const int singular_beta = tt_score - (15 * depth) / 10;
                 const int singular_depth = (depth - 1) / 2;
@@ -3701,7 +3707,7 @@ private:
                         stat_s += ctx_->heuristics.get_conthist2(prev2_piece, prev2_to, moved, m.to_sq());
                     }
                     r -= (stat_s * 98) / 1024;
-                    if (eval != kValueNone && std::abs(alpha) < kMateThreshold) {
+                    if (eval != kValueNone && std::abs(alpha) < kTbWinThreshold) {
                         r += 3 * std::clamp(alpha - eval, -64, 96);
                     }
                     if (piece_type(moved) == PieceType::Pawn &&
@@ -3793,7 +3799,7 @@ private:
                     alpha = score;
                     if constexpr (IsPV) {
                         update_pv(ply, m);
-                        if (score < beta && depth > 3 && depth < 12 && !is_mate_score(score)) {
+                        if (score < beta && depth > 3 && depth < 12 && !is_decisive_score(score)) {
                             --depth;
                         }
                     }
@@ -3894,10 +3900,11 @@ private:
                 : (best_score > orig_alpha ? TTBound::Exact : TTBound::UpperBound);
             tt_->store(pos_tt_key, best_move, best_score, raw_eval, depth, bound, ply, tt_pv);
 
-            // Update multi-source correction history (skip captures/promotions and bounds inconsistent with static_eval)
+            // Update multi-source correction history (skip captures/promotions, decisive scores, high halfmove_clock, and inconsistent bounds)
             if (!is_in_check &&
+                pos.halfmove_clock() < 40 &&
                 static_eval != kValueNone &&
-                !is_mate_score(best_score) &&
+                !is_decisive_score(best_score) &&
                 (bound == TTBound::UpperBound || best_move.is_none() || (!best_move.is_capture() && !best_move.is_promotion())) &&
                 !(bound == TTBound::LowerBound && best_score <= static_eval) &&
                 !(bound == TTBound::UpperBound && best_score >= static_eval))
