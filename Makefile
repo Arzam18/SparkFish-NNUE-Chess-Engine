@@ -7,7 +7,7 @@
 # Main targets:
 #   - Linux x86-64 automatch (Clang + opt Full LTO, optional PGO=1):
 #       make [automatch] [PGO=1] [STATIC=1] [EXE=SparkFish-4.1-Beta-automatch] [EVALFILE=Fish_123026FTRP3.bin]
-#   - Linux x86-64 automatch fallback (GCC + objcopy):
+#   - Linux x86-64 automatch fallback (GCC namespace-isolated):
 #       make automatch-gcc [STATIC=1] [EXE=SparkFish-4.1-Beta-automatch] [EVALFILE=Fish_123026FTRP3.bin]
 #   - Single-tier native / OpenBench build:
 #       make openbench EXE=<out> EVALFILE=<path/to/net.bin>
@@ -45,14 +45,35 @@ else
     TARGET_OS := linux
 endif
 
-CXX      ?= clang++
-CC       ?= clang
-OPT      ?= opt
-PROFDATA ?= llvm-profdata
-OBJCOPY  ?= objcopy
-PGO      ?= 0
+OPT       ?= opt
+PROFDATA  ?= llvm-profdata
+PGO       ?= 0
 PGO_DEPTH ?= 14
-NO_NET   ?= 0
+NO_NET    ?= 0
+
+# Auto-select Clang when available; fall back to GCC on pure-GCC hosts
+HAS_CLANGXX := $(shell command -v clang++ >/dev/null 2>&1 && echo 1)
+HAS_CLANG   := $(shell command -v clang >/dev/null 2>&1 && echo 1)
+HAS_OPT     := $(shell command -v $(OPT) >/dev/null 2>&1 && echo 1)
+
+ifneq ($(filter default undefined,$(origin CXX)),)
+    ifeq ($(HAS_CLANGXX),1)
+        CXX := clang++
+    else
+        CXX := g++
+    endif
+endif
+
+ifneq ($(filter default undefined,$(origin CC)),)
+    ifeq ($(HAS_CLANG),1)
+        CC := clang
+    else
+        CC := gcc
+    endif
+endif
+
+GCC_CXX := $(if $(findstring g++,$(CXX)),$(CXX),g++)
+GCC_CC  := $(if $(findstring gcc,$(CC)),$(CC),gcc)
 
 ifeq ($(TARGET_OS),windows)
     EXE ?= SparkFish-4.1-Beta-automatch.exe
@@ -110,11 +131,17 @@ BMI2_FLAGS   := -mavx2 -mbmi2 -mfma -mpopcnt
 AVX2_FLAGS   := -mavx2 -mfma -mpopcnt -DVALKYRIE_NO_PEXT
 SSE41_FLAGS  := -msse4.1 -mpopcnt -DVALKYRIE_NO_PEXT
 
-# Default target: automatch on x86-64 Linux, single-tier openbench on ARM64 / non-x86
+# Default target: Clang+opt automatch when both exist, GCC automatch fallback on pure-GCC x86-64, openbench on non-x86
 ifeq ($(filter x86_64 amd64 AMD64,$(UNAME_M)),)
     DEFAULT_TARGET := openbench
+else ifneq ($(findstring clang,$(CXX)),)
+    ifeq ($(HAS_OPT),1)
+        DEFAULT_TARGET := automatch
+    else
+        DEFAULT_TARGET := automatch-gcc
+    endif
 else
-    DEFAULT_TARGET := automatch
+    DEFAULT_TARGET := automatch-gcc
 endif
 
 .PHONY: all net automatch automatch-gcc openbench native linux-arm64 macos-arm64 macos-x64 android-arm64 clean
@@ -195,17 +222,13 @@ automatch: $(NET_PREREQ)
 # Four-tier x86-64 automatch fallback for GCC toolchains without LLVM opt
 automatch-gcc: $(NET_PREREQ)
 	@mkdir -p $(BUILD_DIR)
-	gcc $(COMMON_CFLAGS) -mpopcnt -mno-avx -mno-sse4.1 -c $(TB_SRC) -o $(BUILD_DIR)/tbprobe_base.o
-	g++ $(COMMON_CXXFLAGS) $(EMBED_FLAGS) -mno-avx -mno-sse4.1 -c $(MAIN_SRC) -o $(BUILD_DIR)/main_dispatch.o
-	g++ $(COMMON_CXXFLAGS) $(EMBED_FLAGS) $(AVX512_FLAGS) -DSPARKFISH_ARCH_ENTRY=sparkfish_entry_avx512 -DSPARKFISH_ARCH_NAME=\"avx512\" -c $(CORE_SRC) -o $(BUILD_DIR)/arch_avx512.o
-	$(OBJCOPY) --keep-global-symbol=sparkfish_entry_avx512 $(BUILD_DIR)/arch_avx512.o
-	g++ $(COMMON_CXXFLAGS) $(EMBED_FLAGS) $(BMI2_FLAGS) -DSPARKFISH_ARCH_ENTRY=sparkfish_entry_bmi2 -DSPARKFISH_ARCH_NAME=\"bmi2\" -c $(CORE_SRC) -o $(BUILD_DIR)/arch_bmi2.o
-	$(OBJCOPY) --keep-global-symbol=sparkfish_entry_bmi2 $(BUILD_DIR)/arch_bmi2.o
-	g++ $(COMMON_CXXFLAGS) $(EMBED_FLAGS) $(AVX2_FLAGS) -DSPARKFISH_ARCH_ENTRY=sparkfish_entry_avx2 -DSPARKFISH_ARCH_NAME=\"avx2\" -c $(CORE_SRC) -o $(BUILD_DIR)/arch_avx2.o
-	$(OBJCOPY) --keep-global-symbol=sparkfish_entry_avx2 $(BUILD_DIR)/arch_avx2.o
-	g++ $(COMMON_CXXFLAGS) $(EMBED_FLAGS) $(SSE41_FLAGS) -DSPARKFISH_ARCH_ENTRY=sparkfish_entry_sse41 -DSPARKFISH_ARCH_NAME=\"sse41\" -c $(CORE_SRC) -o $(BUILD_DIR)/arch_sse41.o
-	$(OBJCOPY) --keep-global-symbol=sparkfish_entry_sse41 $(BUILD_DIR)/arch_sse41.o
-	g++ -O3 $(BUILD_DIR)/main_dispatch.o $(BUILD_DIR)/arch_sse41.o $(BUILD_DIR)/arch_avx2.o $(BUILD_DIR)/arch_bmi2.o $(BUILD_DIR)/arch_avx512.o $(BUILD_DIR)/tbprobe_base.o -o "$(EXE)" $(LDFLAGS)
+	$(GCC_CC) $(COMMON_CFLAGS) -mpopcnt -mno-avx -mno-sse4.1 -c $(TB_SRC) -o $(BUILD_DIR)/tbprobe_base.o
+	$(GCC_CXX) $(COMMON_CXXFLAGS) $(EMBED_FLAGS) -mno-avx -mno-sse4.1 -c $(MAIN_SRC) -o $(BUILD_DIR)/main_dispatch.o
+	$(GCC_CXX) $(COMMON_CXXFLAGS) $(EMBED_FLAGS) $(AVX512_FLAGS) -DSPARKFISH_ARCH_NS=valkyrie_avx512 -DSPARKFISH_ARCH_ENTRY=sparkfish_entry_avx512 -DSPARKFISH_ARCH_NAME=\"avx512\" -c $(CORE_SRC) -o $(BUILD_DIR)/arch_avx512.o
+	$(GCC_CXX) $(COMMON_CXXFLAGS) $(EMBED_FLAGS) $(BMI2_FLAGS) -DSPARKFISH_ARCH_NS=valkyrie_bmi2 -DSPARKFISH_ARCH_ENTRY=sparkfish_entry_bmi2 -DSPARKFISH_ARCH_NAME=\"bmi2\" -c $(CORE_SRC) -o $(BUILD_DIR)/arch_bmi2.o
+	$(GCC_CXX) $(COMMON_CXXFLAGS) $(EMBED_FLAGS) $(AVX2_FLAGS) -DSPARKFISH_ARCH_NS=valkyrie_avx2 -DSPARKFISH_ARCH_ENTRY=sparkfish_entry_avx2 -DSPARKFISH_ARCH_NAME=\"avx2\" -c $(CORE_SRC) -o $(BUILD_DIR)/arch_avx2.o
+	$(GCC_CXX) $(COMMON_CXXFLAGS) $(EMBED_FLAGS) $(SSE41_FLAGS) -DSPARKFISH_ARCH_NS=valkyrie_sse41 -DSPARKFISH_ARCH_ENTRY=sparkfish_entry_sse41 -DSPARKFISH_ARCH_NAME=\"sse41\" -c $(CORE_SRC) -o $(BUILD_DIR)/arch_sse41.o
+	$(GCC_CXX) -O3 $(BUILD_DIR)/main_dispatch.o $(BUILD_DIR)/arch_sse41.o $(BUILD_DIR)/arch_avx2.o $(BUILD_DIR)/arch_bmi2.o $(BUILD_DIR)/arch_avx512.o $(BUILD_DIR)/tbprobe_base.o -o "$(EXE)" $(LDFLAGS)
 	@rm -rf $(BUILD_DIR)
 
 # Single-tier native build (for OpenBench / ARM64 / macOS / Android)
